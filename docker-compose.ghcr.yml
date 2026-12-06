@@ -1,0 +1,38 @@
+# Canvas MCP — run the published image from GHCR (no local build).
+#
+#   docker pull ghcr.io/ocueye2/canvas-mcp:v0.2.0
+#   cp .env.example .env   # set a real SECRET_KEY (+ PUBLIC_URL if behind HTTPS)
+#   docker compose -f docker-compose.ghcr.yml up -d
+#
+# Then open http://<host>:8099
+# To update: docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d
+services:
+  canvas-mcp:
+    image: ghcr.io/ocueye2/canvas-mcp:v0.2.0
+    container_name: canvas-mcp
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    environment:
+      # Defaults if .env is missing a value; SECRET_KEY must be set in .env.
+      - PORT=8099
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M

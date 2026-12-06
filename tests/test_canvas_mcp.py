@@ -273,3 +273,42 @@ def test_oauth_dcr_rejects_http_redirect(client):
     r = client.post("/oauth/register", json={
         "redirect_uris": ["http://evil.example.com/cb"], "client_name": "x"})
     assert r.status_code == 400
+
+
+# ---------------------------------------------------------------- production hardening
+
+def test_security_headers_present(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json["version"] == "0.2.0"
+    assert r.headers["X-Content-Type-Options"] == "nosniff"
+    assert r.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert "Content-Security-Policy" in r.headers
+
+
+def test_production_refuses_default_secret():
+    import subprocess
+    env = dict(os.environ)
+    env["ENV"] = "production"
+    env.pop("SECRET_KEY", None)
+    env["CANVAS_DATA_DIR"] = TMP
+    env["SEED_DEMO"] = "0"
+    p = subprocess.run([sys.executable, "-c", "import app"],
+                       cwd=os.path.join(os.path.dirname(__file__), ".."),
+                       env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode != 0
+    assert "SECRET_KEY" in (p.stdout + p.stderr)
+
+
+def test_production_starts_with_real_secret():
+    import subprocess
+    env = dict(os.environ)
+    env["ENV"] = "production"
+    env["SECRET_KEY"] = "x" * 64
+    env["CANVAS_DATA_DIR"] = TMP
+    env["SEED_DEMO"] = "0"
+    p = subprocess.run([sys.executable, "-c", "import app; print(app.app.config['SESSION_COOKIE_HTTPONLY'])"],
+                       cwd=os.path.join(os.path.dirname(__file__), ".."),
+                       env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "True" in p.stdout

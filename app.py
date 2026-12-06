@@ -1,4 +1,5 @@
-"""Canvas MCP v0.1 — Flask web app + MCP server (remote HTTP, JSON-RPC 2.0).
+"""Canvas MCP v0.2 — Flask web app + MCP server (remote HTTP, JSON-RPC 2.0).
+Production runs under gunicorn (see Dockerfile); `python app.py` is dev only.
 
 Web UI: one whiteboard per user — draw strokes, place text, see AI
 comments as pins, remove any comment, reset the board.
@@ -15,10 +16,41 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import core
 
+ENV = os.environ.get("ENV", "development").lower()
+_DEFAULT_SECRET = "dev-only-change-me"
+_SECRET = os.environ.get("SECRET_KEY", _DEFAULT_SECRET)
+if ENV == "production" and (not _SECRET or _SECRET == _DEFAULT_SECRET):
+    raise SystemExit(
+        "Refusing to start in production without a real SECRET_KEY. "
+        "Set SECRET_KEY in .env to a long random string "
+        "(openssl rand -hex 32) and restart.")
+
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+app.secret_key = _SECRET
+# Small JSON payloads only (board objects/comments) — no file uploads in v1.
+app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+# Secure cookie only when the public URL is https — a Secure cookie over
+# plain http://localhost would silently break login in local dev.
+app.config["SESSION_COOKIE_SECURE"] = (
+    (os.environ.get("PUBLIC_URL") or "").strip().lower().startswith("https://"))
+from datetime import timedelta  # noqa: E402
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "true").lower() != "false"
+
+
+@app.after_request
+def _security_headers(resp):
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    resp.headers["Referrer-Policy"] = "no-referrer-when-downgrade"
+    # The app has no inline scripts/styles of its own; keep the policy tight.
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; connect-src 'self'; frame-ancestors 'self'")
+    return resp
 
 core.init_db()
 if os.environ.get("SEED_DEMO", "1").lower() != "0":
@@ -49,7 +81,7 @@ def index():
 
 @app.route("/health")
 def health():
-    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.1.0"})
+    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.2.0"})
 
 
 # ---------------------------------------------------------------- auth
@@ -496,7 +528,7 @@ def _handle_mcp(req):
         return _mcp_result(req_id, {
             "protocolVersion": MCP_PROTOCOL,
             "capabilities": {"tools": {}, "prompts": {}},
-            "serverInfo": {"name": "canvas-mcp", "version": "0.1.0"}}), 200
+            "serverInfo": {"name": "canvas-mcp", "version": "0.2.0"}}), 200
     if method == "ping":
         return _mcp_result(req_id, {}), 200
     if method == "tools/list":
@@ -568,5 +600,6 @@ def mcp_endpoint():
 
 
 if __name__ == "__main__":
+    # Dev only. Production uses gunicorn (Dockerfile CMD).
     port = int(os.environ.get("PORT", "8099"))
     app.run(host="0.0.0.0", port=port, debug=False)

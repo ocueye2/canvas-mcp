@@ -1,4 +1,4 @@
-# Canvas MCP v0.1 — one whiteboard, your AI can see it
+# Canvas MCP v0.2 — one whiteboard, your AI can see it
 
 A Flask web app + MCP server. Log in, get **one whiteboard** (2000×1200):
 draw strokes, place text, erase. Mint a key, link your AI to your account,
@@ -27,8 +27,43 @@ Then open **http://&lt;host&gt;:8099**
 
 ```bash
 pip install -r requirements.txt
-python app.py          # http://127.0.0.1:8099
+python app.py          # http://127.0.0.1:8099 (dev only — gunicorn in prod)
 ```
+
+## Production checklist
+
+v0.2 is prod-ready in this order:
+
+1. **Secrets:** `cp .env.example .env`, then generate the key —
+   `sed -i "s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env`.
+   With `ENV=production` (the default in the image) the container **refuses
+   to start** without a real `SECRET_KEY`. Keep it stable across restarts
+   (changing it logs everyone out) and never commit `.env` (gitignored).
+2. **First run:** leave `ALLOW_REGISTRATION=true` + `SEED_DEMO=1`, create
+   your account, then set `ALLOW_REGISTRATION=false` + `SEED_DEMO=0` and
+   restart. The demo account (`demo@example.com` / `demo1234`) must not
+   survive in production.
+3. **HTTPS:** the container serves plain HTTP on :8099. Terminate TLS in
+   front of it (reverse proxy / Cloudflare tunnel) and set
+   `PUBLIC_URL=https://<your-host>` in `.env` — that also turns on Secure
+   session cookies and makes OAuth discovery return `https://` URLs (the
+   Gemini web app requires this).
+4. **Deploy:** `docker compose -f docker-compose.ghcr.yml up -d` pulls
+   `ghcr.io/ocueye2/canvas-mcp:v0.2.0`. It runs under gunicorn (2 workers,
+   4 threads), as a non-root user, with a `/health` healthcheck, log
+   rotation (10 MB × 3) and 1 CPU / 512 MB limits.
+5. **Back up `./data`** (the whole state is one SQLite file, `canvas.db`).
+   Copy it while the container is stopped, or snapshot the volume.
+6. **Update:** `docker compose -f docker-compose.ghcr.yml pull && docker compose -f docker-compose.ghcr.yml up -d`.
+   New releases are tagged `vX.Y.Z` on GitHub; the workflow publishes the
+   image to GHCR on tags.
+
+What prod hardening is in the code: pinned dependencies, gunicorn, non-root
+user, `.dockerignore`, healthcheck, security headers (nosniff, SAMEORIGIN
+frame, CSP), HttpOnly + SameSite=Lax session cookies (Secure when
+`PUBLIC_URL` is https), 7-day sessions, 1 MB request cap, 120 MCP
+calls/hour/key, and the fail-fast `SECRET_KEY` check above. Tests cover the
+headers and the fail-fast behaviour (15 tests total).
 
 ## The 30-second flow
 
@@ -182,7 +217,7 @@ pip install -r requirements.txt
 python -m pytest tests/ -q
 ```
 
-12 tests: board CRUD + validation, user removes a comment, MCP
+15 tests: board CRUD + validation, user removes a comment, MCP
 get/add/reset (incl. reset needing confirm), per-user scoping + revoked
 key → 401, tools/prompts listing, SVG snapshot, OAuth discovery, OAuth
 end-to-end (DCR → login → authorize → token → `/mcp` with the OAuth token),
