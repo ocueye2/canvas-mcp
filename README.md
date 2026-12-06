@@ -63,7 +63,14 @@ user, `.dockerignore`, healthcheck, security headers (nosniff, SAMEORIGIN
 frame, CSP), HttpOnly + SameSite=Lax session cookies (Secure when
 `PUBLIC_URL` is https), 7-day sessions, 1 MB request cap, 120 MCP
 calls/hour/key, and the fail-fast `SECRET_KEY` check above. Tests cover the
-headers and the fail-fast behaviour (15 tests total).
+headers and the fail-fast behaviour (16 tests total).
+
+v0.2.1 note: v0.2.0's non-root user could not write to a host-owned `./data`
+volume, so workers died on `sqlite3.OperationalError: unable to open database
+file`. v0.2.1 adds `entrypoint.py`: the container starts as root only long
+enough to chown the data dir (and any existing `canvas.db`) to `app`, then
+drops to `app` before gunicorn starts. Existing data is preserved — just
+recreate the container with the new image.
 
 ## The 30-second flow
 

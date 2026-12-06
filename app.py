@@ -81,7 +81,7 @@ def index():
 
 @app.route("/health")
 def health():
-    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.2.0"})
+    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.2.1"})
 
 
 # ---------------------------------------------------------------- auth
@@ -528,7 +528,7 @@ def _handle_mcp(req):
         return _mcp_result(req_id, {
             "protocolVersion": MCP_PROTOCOL,
             "capabilities": {"tools": {}, "prompts": {}},
-            "serverInfo": {"name": "canvas-mcp", "version": "0.2.0"}}), 200
+            "serverInfo": {"name": "canvas-mcp", "version": "0.2.1"}}), 200
     if method == "ping":
         return _mcp_result(req_id, {}), 200
     if method == "tools/list":

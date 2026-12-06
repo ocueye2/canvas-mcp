@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import pathlib
 import sys
 import tempfile
 
@@ -280,7 +281,7 @@ def test_oauth_dcr_rejects_http_redirect(client):
 def test_security_headers_present(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json["version"] == "0.2.0"
+    assert r.json["version"] == "0.2.1"
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert r.headers["X-Frame-Options"] == "SAMEORIGIN"
     assert "Content-Security-Policy" in r.headers
@@ -312,3 +313,44 @@ def test_production_starts_with_real_secret():
                        env=env, capture_output=True, text=True, timeout=30)
     assert p.returncode == 0, p.stderr
     assert "True" in p.stdout
+
+
+def test_entrypoint_fixes_data_dir_and_drops_privileges(tmp_path):
+    """Regression test for the v0.2.0 boot failure: a root-owned data dir
+    must become usable by the app user. Runs entrypoint.py as a subprocess
+    (needs an `app` user to drop to — skipped when there is none)."""
+    import pwd
+    try:
+        pwd.getpwnam("app")
+    except KeyError:
+        pytest.skip("no app user on this host")
+    import shutil
+    import subprocess
+    # NOT tmp_path: pytest's tmp dir is root-only (drwx------), which `app`
+    # cannot traverse at all. Use a world-traversable dir under /tmp instead.
+    data = pathlib.Path("/tmp/canvas-entrypoint-test/data")
+    shutil.rmtree("/tmp/canvas-entrypoint-test", ignore_errors=True)
+    data.mkdir(parents=True)
+    # Parent is root-owned 750 by default (umask) — `app` must traverse it.
+    os.chmod("/tmp/canvas-entrypoint-test", 0o755)
+    # Pre-create a REAL sqlite file as root, so the test checks ownership,
+    # not sqlite's "file is not a database" for a junk file.
+    import sqlite3
+    sqlite3.connect(str(data / "canvas.db")).execute("CREATE TABLE t (x)")
+    sqlite3.connect(str(data / "canvas.db")).close()
+    env = dict(os.environ)
+    env["CANVAS_DATA_DIR"] = str(data)
+    # Use the system python3, not the venv one: the venv lives under a
+    # root-only home dir in the sandbox, which `app` cannot traverse.
+    # In the container the interpreter is /usr/local/bin/python, world-readable.
+    p = subprocess.run(
+        ["python3", "entrypoint.py", "python3", "-c",
+         "import os, sqlite3; print(os.getuid()); "
+         "sqlite3.connect(os.environ['CANVAS_DATA_DIR'] + '/canvas.db').execute('CREATE TABLE IF NOT EXISTS t (x)'); print('db-ok')"],
+        cwd=os.path.join(os.path.dirname(__file__), ".."),
+        env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+    assert "db-ok" in p.stdout
+    assert str(pwd.getpwnam("app").pw_uid) in p.stdout
+    import shutil as _shutil
+    _shutil.rmtree("/tmp/canvas-entrypoint-test", ignore_errors=True)
