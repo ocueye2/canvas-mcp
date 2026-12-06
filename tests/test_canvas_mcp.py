@@ -281,7 +281,7 @@ def test_oauth_dcr_rejects_http_redirect(client):
 def test_security_headers_present(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json["version"] == "0.2.1"
+    assert r.json["version"] == "0.2.2"
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert r.headers["X-Frame-Options"] == "SAMEORIGIN"
     assert "Content-Security-Policy" in r.headers
@@ -354,3 +354,65 @@ def test_entrypoint_fixes_data_dir_and_drops_privileges(tmp_path):
     assert str(pwd.getpwnam("app").pw_uid) in p.stdout
     import shutil as _shutil
     _shutil.rmtree("/tmp/canvas-entrypoint-test", ignore_errors=True)
+
+
+# ---------------------------------------------------------------- v0.2.2: users & demo
+
+def _fresh_db(monkeypatch, tmp_path):
+    """Point core at a brand-new empty database (tests share one DB otherwise)."""
+    import app as appmod
+    d = str(tmp_path / "db")
+    monkeypatch.setattr(core, "DATA_DIR", d)
+    monkeypatch.setattr(core, "DB_PATH", os.path.join(d, "canvas.db"))
+    core.init_db()
+    return appmod.app.test_client()
+
+
+def test_first_user_allowed_when_registration_closed(monkeypatch, tmp_path):
+    """The v0.2.1 trap: ALLOW_REGISTRATION=false with zero users must still
+    let the first account be created, or the server is left with only demo."""
+    import app as appmod
+    c = _fresh_db(monkeypatch, tmp_path)
+    monkeypatch.setattr(appmod, "ALLOW_REGISTRATION", False)
+    r = c.post("/api/register", json={"email": "first@example.com", "password": "secret123"})
+    assert r.status_code == 200
+
+
+def test_registration_closed_once_users_exist(monkeypatch, tmp_path):
+    import app as appmod
+    c = _fresh_db(monkeypatch, tmp_path)
+    monkeypatch.setattr(appmod, "ALLOW_REGISTRATION", False)
+    assert c.post("/api/register", json={"email": "owner@example.com", "password": "secret123"}).status_code == 200
+    r = c.post("/api/register", json={"email": "second@example.com", "password": "secret123"})
+    assert r.status_code == 403
+
+
+def test_seed_demo_never_returns_after_delete(monkeypatch, tmp_path):
+    _fresh_db(monkeypatch, tmp_path)
+    core.seed_demo()
+    assert core.demo_exists()
+    assert core.delete_user("demo@example.com")
+    assert not core.demo_exists()
+    core.seed_demo()  # must NOT bring it back
+    assert not core.demo_exists()
+
+
+def test_seed_demo_skipped_when_real_users_exist(monkeypatch, tmp_path):
+    c = _fresh_db(monkeypatch, tmp_path)
+    c.post("/api/register", json={"email": "owner@example.com", "password": "secret123"})
+    core.seed_demo()
+    assert not core.demo_exists()
+
+
+def test_demo_hint_hidden_when_no_demo(monkeypatch, tmp_path):
+    c = _fresh_db(monkeypatch, tmp_path)
+    r = c.get("/")
+    assert r.status_code == 200
+    assert b"Demo account" not in r.data
+
+
+def test_demo_hint_shown_when_demo_exists(monkeypatch, tmp_path):
+    c = _fresh_db(monkeypatch, tmp_path)
+    core.seed_demo()
+    r = c.get("/")
+    assert b"Demo account" in r.data

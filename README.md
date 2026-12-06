@@ -39,17 +39,20 @@ v0.2 is prod-ready in this order:
    With `ENV=production` (the default in the image) the container **refuses
    to start** without a real `SECRET_KEY`. Keep it stable across restarts
    (changing it logs everyone out) and never commit `.env` (gitignored).
-2. **First run:** leave `ALLOW_REGISTRATION=true` + `SEED_DEMO=1`, create
-   your account, then set `ALLOW_REGISTRATION=false` + `SEED_DEMO=0` and
-   restart. The demo account (`demo@example.com` / `demo1234`) must not
-   survive in production.
+2. **First run:** create your account on the login page (the Register
+   button). The **first account is always allowed**, even with
+   `ALLOW_REGISTRATION=false`, so you can never lock yourself out. Then
+   set `ALLOW_REGISTRATION=false` + `SEED_DEMO=0` and restart. The demo
+   account (`demo@example.com` / `demo1234`) is seeded only on a fresh,
+   empty database and never comes back once deleted — remove it with:
+   `docker exec canvas-mcp python /app/core.py delete-user demo@example.com`
 3. **HTTPS:** the container serves plain HTTP on :8099. Terminate TLS in
    front of it (reverse proxy / Cloudflare tunnel) and set
    `PUBLIC_URL=https://<your-host>` in `.env` — that also turns on Secure
    session cookies and makes OAuth discovery return `https://` URLs (the
    Gemini web app requires this).
 4. **Deploy:** `docker compose -f docker-compose.ghcr.yml up -d` pulls
-   `ghcr.io/ocueye2/canvas-mcp:v0.2.0`. It runs under gunicorn (2 workers,
+   `ghcr.io/ocueye2/canvas-mcp:v0.2.2`. It runs under gunicorn (2 workers,
    4 threads), as a non-root user, with a `/health` healthcheck, log
    rotation (10 MB × 3) and 1 CPU / 512 MB limits.
 5. **Back up `./data`** (the whole state is one SQLite file, `canvas.db`).
@@ -63,7 +66,18 @@ user, `.dockerignore`, healthcheck, security headers (nosniff, SAMEORIGIN
 frame, CSP), HttpOnly + SameSite=Lax session cookies (Secure when
 `PUBLIC_URL` is https), 7-day sessions, 1 MB request cap, 120 MCP
 calls/hour/key, and the fail-fast `SECRET_KEY` check above. Tests cover the
-headers and the fail-fast behaviour (16 tests total).
+headers and the fail-fast behaviour (22 tests total).
+
+v0.2.2 note: two account fixes. (1) The demo account used to re-seed on
+every restart while `SEED_DEMO=1`, and the login page advertised it forever.
+Now it seeds once, only on an empty database, never returns after deletion,
+and the login hint only shows while the demo account actually exists.
+(2) `ALLOW_REGISTRATION=false` used to lock you out of creating your own
+account, leaving demo as the only user. Now the first account on an empty
+server is always allowed; registration closes only once a user exists.
+Delete any user (and their board, comments, keys and OAuth links) with
+`python core.py delete-user <email>` — inside the container:
+`docker exec canvas-mcp python /app/core.py delete-user demo@example.com`.
 
 v0.2.1 note: v0.2.0's non-root user could not write to a host-owned `./data`
 volume, so workers died on `sqlite3.OperationalError: unable to open database

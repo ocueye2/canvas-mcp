@@ -18,7 +18,7 @@
     <p id="auth-error" class="error" hidden></p>
     <div class="row"><button id="login-btn" class="btn">Log in</button>
     <button id="register-btn" class="btn ghost">Register</button></div>
-    <p class="muted small">Demo account: demo@example.com / demo1234</p>
+    {% if demo %}<p class="muted small">Demo account: demo@example.com / demo1234</p>{% endif %}
   </section>
 
   <section id="app" hidden>

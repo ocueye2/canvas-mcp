@@ -76,12 +76,12 @@ def _json_error(msg, code=400):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", demo=core.demo_exists())
 
 
 @app.route("/health")
 def health():
-    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.2.1"})
+    return jsonify({"ok": True, "app": "canvas-mcp", "version": "0.2.2"})
 
 
 # ---------------------------------------------------------------- auth
@@ -97,7 +97,10 @@ def me():
 
 @app.route("/api/register", methods=["POST"])
 def register():
-    if not ALLOW_REGISTRATION:
+    # First user is always allowed, even with registration closed — otherwise
+    # flipping ALLOW_REGISTRATION=false before creating your own account
+    # locks you out with only the demo account left (v0.2.2 trap).
+    if not ALLOW_REGISTRATION and core.user_count() > 0:
         return _json_error("Registration is closed on this server.", 403)
     data = request.get_json(force=True, silent=True) or {}
     email, password = (data.get("email") or "").strip(), data.get("password") or ""
@@ -528,7 +531,7 @@ def _handle_mcp(req):
         return _mcp_result(req_id, {
             "protocolVersion": MCP_PROTOCOL,
             "capabilities": {"tools": {}, "prompts": {}},
-            "serverInfo": {"name": "canvas-mcp", "version": "0.2.1"}}), 200
+            "serverInfo": {"name": "canvas-mcp", "version": "0.2.2"}}), 200
     if method == "ping":
         return _mcp_result(req_id, {}), 200
     if method == "tools/list":

@@ -47,6 +47,10 @@ def init_db():
         password_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS objects (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL REFERENCES users(id),
@@ -199,18 +203,77 @@ def get_user(user_id):
     return _row(row)
 
 
-def seed_demo():
+def user_count():
     conn = _connect()
-    exists = conn.execute("SELECT id FROM users WHERE email = 'demo@example.com'").fetchone()
+    n = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     conn.close()
-    if exists:
+    return n
+
+
+def demo_exists():
+    conn = _connect()
+    row = conn.execute("SELECT id FROM users WHERE email = 'demo@example.com'").fetchone()
+    conn.close()
+    return row is not None
+
+
+def _meta_get(conn, key):
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def seed_demo():
+    """Seed the demo account — once, and only on a fresh database.
+
+    Never re-seeds: once the `demo_seeded` flag is set (first seed), or the
+    database already has any user, it does nothing. Deleting the demo user
+    therefore deletes it for good, even with SEED_DEMO=1 on restart.
+    """
+    conn = _connect()
+    if _meta_get(conn, "demo_seeded") is not None:
+        conn.close()
         return
+    if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
+        conn.close()
+        return
+    conn.close()
     uid = create_user("demo@example.com", "demo1234")
     if uid:
         add_object(uid, "text", {"x": 120, "y": 100, "text": "2x + 5 = 15  →  x = 5",
                                  "color": "#111111", "size": 28})
         add_object(uid, "stroke", {"points": [[120, 200], [300, 200], [300, 320], [480, 320]],
                                    "color": "#2563eb", "width": 4})
+    conn = _connect()
+    conn.execute("INSERT INTO meta (key, value) VALUES ('demo_seeded', '1')")
+    conn.commit()
+    conn.close()
+
+
+def delete_user(email):
+    """Delete a user and everything that belongs to them (board, comments,
+    keys, activity, OAuth authorizations). Returns True if a user was deleted."""
+    conn = _connect()
+    row = conn.execute("SELECT id FROM users WHERE email = ?",
+                       (email.strip().lower(),)).fetchone()
+    if not row:
+        conn.close()
+        return False
+    uid = row["id"]
+    conn.execute("DELETE FROM mcp_calls WHERE key_id IN "
+                 "(SELECT id FROM api_keys WHERE user_id = ?)", (uid,))
+    conn.execute("DELETE FROM activity WHERE key_id IN "
+                 "(SELECT id FROM api_keys WHERE user_id = ?)", (uid,))
+    conn.execute("DELETE FROM activity WHERE user_id = ?", (uid,))
+    for table in ("oauth_tokens", "oauth_authorization_codes",
+                  "oauth_authorizations", "api_keys", "comments", "objects"):
+        try:
+            conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
+        except sqlite3.OperationalError:
+            pass  # table has no user_id column (or doesn't exist yet)
+    conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+    conn.commit()
+    conn.close()
+    return True
 
 
 # ---------------------------------------------------------------- whiteboard objects
@@ -899,3 +962,18 @@ PROMPT_TEXT = {
     "review-whiteboard": "Read the whiteboard with canvas_get_whiteboard, then add a comment (canvas_add_comment) next to anything that looks wrong or unclear, and tell the user what you found.",
     "summarise-whiteboard": "Read the whiteboard with canvas_get_whiteboard and summarise it briefly: what objects and comments are there, in reading order.",
 }
+
+
+# ---------------------------------------------------------------- CLI (admin)
+
+if __name__ == "__main__":
+    import sys
+    # Usage: python core.py delete-user <email>
+    # (inside the container: docker exec canvas-mcp python /app/core.py
+    #  delete-user demo@example.com)
+    if len(sys.argv) == 3 and sys.argv[1] == "delete-user":
+        init_db()
+        print("deleted" if delete_user(sys.argv[2]) else "no such user")
+    else:
+        print("usage: python core.py delete-user <email>", file=sys.stderr)
+        sys.exit(2)
