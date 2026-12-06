@@ -1,7 +1,7 @@
 name: Docker build
 
 # Builds the Canvas MCP image on every push to main and on pull requests,
-# and publishes it to GHCR on version tags (v0.1.0).
+# and publishes it to GHCR on version tags (v0.2.0).
 # NOTE: push this file via the GitHub web UI, not the API — the Muse
 # GitHub App integration gets a 403 on .github/workflows/* via the API.
 on:
@@ -19,6 +19,7 @@ permissions:
 jobs:
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -26,6 +27,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Run tests
         run: |
