@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvas MCP — one whiteboard, your AI can see it</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header>
+  <div class="logo">🎨 Canvas<span>MCP</span></div>
+  <div id="auth-area"><span id="user-email" class="muted"></span>
+    <button id="logout-btn" class="btn ghost small" hidden>Log out</button></div>
+</header>
+<main>
+  <section id="login-card" class="card" hidden>
+    <h2>Log in to your whiteboard</h2>
+    <p class="muted">One account, one whiteboard. Your AI links to the same account with a key you mint below.</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="email">
+    <input id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password">
+    <p id="auth-error" class="error" hidden></p>
+    <div class="row"><button id="login-btn" class="btn">Log in</button>
+    <button id="register-btn" class="btn ghost">Register</button></div>
+    <p class="muted small">Demo account: demo@example.com / demo1234</p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="toolbar">
+      <button class="tool btn small active" data-tool="pen">✏️ Pen</button>
+      <button class="tool btn small ghost" data-tool="text">🔤 Text</button>
+      <button class="tool btn small ghost" data-tool="erase">🧽 Eraser</button>
+      <label>Colour <input id="color" type="color" value="#111111"></label>
+      <label>Width <input id="width" type="range" min="1" max="12" value="3"></label>
+      <button id="undo-btn" class="btn small ghost">↩ Undo last</button>
+      <button id="reset-btn" class="btn small danger">Reset board</button>
+      <span class="muted small">Board is 2000 × 1200. Click with Text to place text. Eraser deletes the object you click.</span>
+    </div>
+    <div id="board-wrap">
+      <canvas id="board" width="2000" height="1200"></canvas>
+      <div id="pins"></div>
+    </div>
+    <div class="panels">
+      <section class="card">
+        <h3>💬 Comments <span id="comment-count" class="pill">0</span></h3>
+        <p class="muted small">Yellow pins are comments — mostly from your AI. Click a pin to read it, ✕ to remove it.</p>
+        <ul id="comment-list"></ul>
+      </section>
+      <section class="card">
+        <h3>🤖 Connect your AI</h3>
+        <p class="muted small">Mint a key, paste it into your MCP client as a Bearer token at <code>POST /mcp</code>. The AI sees <b>only your board</b>.</p>
+        <div class="row">
+          <select id="key-lifetime"><option value="2">2 hours</option><option value="24">24 hours</option><option value="0">Until revoked</option></select>
+          <button id="mint-btn" class="btn small">Mint key</button>
+        </div>
+        <p id="new-key" class="key" hidden></p>
+        <ul id="key-list"></ul>
+        <h4>Connected apps (OAuth)</h4>
+        <p class="muted small">Apps you approved via OAuth — e.g. the Gemini web app. Revoke here and they lose access at once.</p>
+        <ul id="oauth-list"></ul>
+        <details><summary>Gemini — how to add this</summary>
+        <p class="small"><b>Gemini CLI (easiest, works on localhost):</b> mint a key above, then run:<br>
+        <code>gemini mcp add --transport http --scope user -H "Authorization: Bearer canvas_sk_..." canvas-mcp http://localhost:8099/mcp</code><br>
+        Or add to <code>~/.gemini/settings.json</code> under <code>mcpServers</code> with <code>httpUrl</code> and the same <code>Authorization</code> header.</p>
+        <p class="small"><b>Gemini web app (gemini.google.com):</b> it needs OAuth + public HTTPS, not a Bearer key. Expose this server over HTTPS (e.g. your Cloudflare tunnel, set <code>PUBLIC_URL=https://canvas.carsonmayn.com</code> in .env), then in Gemini: Settings → Connected Apps → Custom apps → Add a custom app → paste <code>https://&lt;your-host&gt;/mcp</code>. Gemini registers itself, you log in here and approve, and it can then see / comment on / reset your board. Check <code>/.well-known/oauth-authorization-server</code> first — every URL in it must start with <code>https://</code>.</p>
+        </details>
+        <details><summary>MCP client config</summary>
+        <pre>{
+  "mcpServers": {
+    "canvas-mcp": {
+      "url": "http://localhost:8099/mcp",
+      "headers": { "Authorization": "Bearer canvas_sk_..." }
+    }
+  }
+}</pre></details>
+        <h4>Tools your AI gets</h4>
+        <ul class="small">
+          <li><code>canvas_get_whiteboard</code> — see everything + an SVG snapshot</li>
+          <li><code>canvas_add_comment</code> — pin a comment to a spot / object</li>
+          <li><code>canvas_remove_comment</code> — remove one comment</li>
+          <li><code>canvas_reset_whiteboard</code> — clear the board (needs confirm)</li>
+        </ul>
+      </section>
+      <section class="card">
+        <h3>📋 Activity</h3>
+        <ul id="activity-list"></ul>
+      </section>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body></html>

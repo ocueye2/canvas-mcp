@@ -1,0 +1,11 @@
+services:
+  canvas-mcp:
+    build: .
+    container_name: canvas-mcp
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/app/data
+    env_file:
+      - .env
+    restart: unless-stopped
